@@ -140,6 +140,20 @@ def auth_status() -> None:
 
 
 @app.command()
+def search(
+    query: str = typer.Argument(..., help="Search terms."),
+    types: Optional[str] = typer.Option(None, "--type", "-t", help="Comma-separated types, e.g. dataset,model."),
+    mine: bool = typer.Option(False, "--mine", help="Only your own content."),
+    limit: int = typer.Option(20, "--limit", min=1, help="Results per page."),
+    page_token: Optional[str] = typer.Option(None, "--page-token"),
+) -> None:
+    """Search Kaggle without creating a job or uploading files."""
+    client = KaggleClient()
+    client.validate_environment()
+    typer.echo(client.search(query, types, mine, limit, page_token))
+
+
+@app.command()
 def doctor() -> None:
     """Check runtime, write access and Kaggle authentication."""
     console.print(f"KRun {__version__}; workspace: {host_path(Path.cwd())}")
@@ -178,6 +192,9 @@ def run(
     output_paths: Optional[list[str]] = typer.Option(None, "--output", help="Project-relative artifact path; repeatable."),
     input_paths: Optional[list[Path]] = typer.Option(None, "--input"),
     datasets: Optional[list[str]] = typer.Option(None, "--dataset", help="Existing Kaggle dataset owner/slug; repeatable."),
+    competitions: Optional[list[str]] = typer.Option(None, "--competition", help="Competition slug; repeatable."),
+    kernels: Optional[list[str]] = typer.Option(None, "--kernel", help="Notebook output owner/slug; repeatable."),
+    models: Optional[list[str]] = typer.Option(None, "--model", help="owner/model/framework/variation/version; repeatable."),
     secret_names: Optional[list[str]] = typer.Option(None, "--secret", help="Enabled Kaggle Secret name; never a value."),
     cwd: str = typer.Option(".", "--cwd", help="Project-relative execution directory."),
     timeout: int = typer.Option(3600, "--timeout", min=1, help="Local monitoring deadline in seconds."),
@@ -209,6 +226,16 @@ def run(
     for dataset in datasets or []:
         if len(dataset.split("/")) != 2 or not all(dataset.split("/")):
             raise KrunError("Dataset must be owner/slug.")
+    for competition in competitions or []:
+        if not competition.strip() or "/" in competition:
+            raise KrunError("Competition must be a slug, e.g. titanic.")
+    for kernel in kernels or []:
+        if kernel.count("/") != 1 or not all(kernel.split("/")):
+            raise KrunError("Kernel must be owner/slug.")
+    for model in models or []:
+        parts = model.split("/")
+        if len(parts) != 5 or not all(parts) or not parts[-1].isdecimal():
+            raise KrunError("Model must be owner/model/framework/variation/version with a numeric version.")
     for name in secret_names or []:
         if not name.isidentifier():
             raise KrunError("Secret names must be environment-variable identifiers, not token values.")
@@ -222,6 +249,9 @@ def run(
     console.print(f"Dependencies: {selected.requirements or selected.pyproject or 'none declared'}")
     network_enabled = selected.config.runtime.internet if internet is None else internet
     console.print(f"Internet: {network_enabled}")
+    for label, sources in (("Datasets", datasets), ("Competitions", competitions), ("Kernels", kernels), ("Models", models)):
+        if sources:
+            console.print(f"{label}: {', '.join(sources)}", markup=False)
     if packages:
         console.print(f"Extra packages: {packages}", markup=False)
     if selected.entrypoint.suffix == ".ipynb":
@@ -266,7 +296,10 @@ def run(
             console.print(f"Large project: uploading private dataset https://www.kaggle.com/datasets/{job.package_dataset}")
             client.upload_package(package.archive, job.package_dataset)
             attached_datasets.append(job.package_dataset)
-        write_kernel_metadata(workspace, job.kernel, slug.replace("-", " "), network_enabled, attached_datasets)
+        write_kernel_metadata(
+            workspace, job.kernel, slug.replace("-", " "), network_enabled, attached_datasets,
+            competitions=competitions, kernels=kernels, models=models,
+        )
         job.status = "submitting"
         store.save(job)
         response = client.submit(workspace, shape)

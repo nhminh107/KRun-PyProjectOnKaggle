@@ -342,6 +342,35 @@ krun run /path/to/my-project/report.py \
 
 For larger data, attach an **existing** Kaggle Dataset using
 `--dataset owner/dataset-slug` and read it from `/kaggle/input/`.
+
+### Find and attach Kaggle inputs (KRun 0.3)
+
+Search uses Kaggle CLI 2.2.5 or newer and your Kaggle login. It sends the
+query to Kaggle without uploading your project or creating a job.
+
+```bash
+krun search "titanic" --type dataset,competition --limit 5
+krun search "features" --type notebook --mine
+krun search "gemma" --type model
+krun run train.py --competition titanic --dry-run
+```
+
+Pass `--page-token TOKEN` to search with the same filters for the next page.
+You can combine and repeat the following flags on `krun run`.
+
+| Flag | Input |
+| --- | --- |
+| `--dataset owner/slug` | Dataset files |
+| `--competition slug` | Competition data (accept the rules on Kaggle first) |
+| `--kernel owner/slug` | Saved notebook outputs |
+| `--model owner/model/framework/variation/version` | Specific model variation with a numeric version |
+
+For models, copy the full version handle from Kaggle. A search result with
+only the owner and model name is incomplete. Use `--dry-run` to preview
+references offline. Kaggle checks access when you submit.
+
+### Large project packages
+
 Kaggle's API (including its CLI) limits notebook/script source to 1 MB. KRun
 automatically sends packages whose generated runner reaches 900 KB through a
 **private per-job dataset**, attaches it, and verifies its SHA-256 before

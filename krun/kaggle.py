@@ -46,6 +46,16 @@ class KaggleClient:
                 "KAGGLE_API_TOKEN, or configure ~/.kaggle/kaggle.json first."
             )
 
+    def search(self, query: str, types: str | None, mine: bool, limit: int, page_token: str | None) -> str:
+        args = ["search", "--page-size", str(limit)]
+        if types:
+            args.append(f"--type={types}")
+        if mine:
+            args.append("--mine")
+        if page_token:
+            args.append(f"--page-token={page_token}")
+        return self._run([*args, "--", query])
+
     def submit(self, workspace: Path, accelerator: str) -> str:
         args = ["kernels", "push", "--path", str(workspace)]
         if accelerator:
@@ -188,6 +198,10 @@ def write_kernel_metadata(
     title: str,
     internet: bool,
     datasets: list[str] | None = None,
+    *,
+    competitions: list[str] | None = None,
+    kernels: list[str] | None = None,
+    models: list[str] | None = None,
 ) -> Path:
     metadata = {
         "id": kernel,
@@ -200,9 +214,9 @@ def write_kernel_metadata(
         "enable_tpu": False,
         "enable_internet": internet,
         "dataset_sources": datasets or [],
-        "competition_sources": [],
-        "kernel_sources": [],
-        "model_sources": [],
+        "competition_sources": competitions or [],
+        "kernel_sources": kernels or [],
+        "model_sources": models or [],
     }
     path = workspace / "kernel-metadata.json"
     path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")

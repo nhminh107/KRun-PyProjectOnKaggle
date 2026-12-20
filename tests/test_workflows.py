@@ -17,6 +17,38 @@ from krun.packaging import package_files, prepare_workspace
 from krun.project import discover_project
 
 
+def test_search_forwards_options_without_creating_job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(KaggleClient, "validate_environment", lambda client: None)
+    calls = []
+
+    def search(client, args):
+        calls.append(args)
+        return "[data] owner/example"
+
+    monkeypatch.setattr(KaggleClient, "_run", search)
+    result = CliRunner().invoke(app, [
+        "search", "sales data", "-t", "dataset,model", "--limit", "5", "--mine", "--page-token", "abc",
+    ])
+    assert result.exit_code == 0, result.output
+    assert "[data] owner/example" in result.output
+    assert calls == [["search", "--page-size", "5", "--type=dataset,model", "--mine", "--page-token=abc", "--", "sales data"]]
+    assert not (tmp_path / ".krun").exists()
+
+
+@pytest.mark.parametrize("flag,value", [
+    ("--competition", "owner/titanic"), ("--kernel", "missing-owner"),
+    ("--model", "owner/model"), ("--model", "owner/model/framework/variation/latest"),
+])
+def test_invalid_sources_rejected_before_submission(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flag, value) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "main.py").touch()
+    result = CliRunner().invoke(app, ["run", "main.py", flag, value, "--dry-run"])
+    assert isinstance(result.exception, KrunError)
+    assert "must be" in str(result.exception)
+    assert not (tmp_path / ".krun").exists()
+
+
 @pytest.mark.parametrize("upload_fails", [False, True])
 def test_large_project_dataset_attachment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, upload_fails: bool) -> None:
     monkeypatch.chdir(tmp_path)
@@ -34,12 +66,19 @@ def test_large_project_dataset_attachment(tmp_path: Path, monkeypatch: pytest.Mo
     def submit(client, workspace, accelerator):
         metadata = json.loads((workspace / "kernel-metadata.json").read_text())
         assert metadata["dataset_sources"] == ["owner/existing", JobStore(tmp_path).latest().package_dataset]
+        assert metadata["competition_sources"] == ["titanic"]
+        assert metadata["kernel_sources"] == ["owner/first", "owner/second"]
+        assert metadata["model_sources"] == ["owner/model/pyTorch/base/1"]
         assert metadata["enable_internet"] is False
         calls.append("submit")
         return "submitted"
     monkeypatch.setattr(KaggleClient, "upload_package", upload)
     monkeypatch.setattr(KaggleClient, "submit", submit)
-    result = CliRunner().invoke(app, ["run", "main.py", "--owner", "owner", "--dataset", "owner/existing", "--no-internet", "--detach"])
+    result = CliRunner().invoke(app, [
+        "run", "main.py", "--owner", "owner", "--dataset", "owner/existing",
+        "--competition", "titanic", "--kernel", "owner/first", "--kernel", "owner/second",
+        "--model", "owner/model/pyTorch/base/1", "--no-internet", "--detach",
+    ])
     if upload_fails:
         assert result.exit_code != 0
         assert calls == ["upload"]
